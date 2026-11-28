@@ -333,6 +333,16 @@ def check_generated(audit, config, write):
     targets += [(repo_root("personal"), r) for r in personal_base.get(canonical_rel, [])]
     for root, skill_rel in targets:
         target = root / skill_rel / "references" / "shared-method.md"
+        # A declaration is not a checkout. Never create sibling repositories or
+        # partial skills just to populate their generated references.
+        if root != HANS and not root.exists():
+            audit.add("warn", "generated", root,
+                      "external repository unavailable; generated references unverified and not written")
+            continue
+        if not (root / skill_rel / "SKILL.md").is_file():
+            audit.add("error", "generated", root / skill_rel,
+                      "target skill is missing; refusing to create a partial skill")
+            continue
         if write:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(canonical_bytes)
@@ -513,6 +523,7 @@ def render_inventory(registry):
         desc = desc.replace("|", "\\|")
         lines.append("| %s | %s | %s | `%s` | `%s` | %d | %s |" % (
             e["repo"], e["scope"], e["category"], e["name"], e["path"], n, desc))
+    lines += render_external_dependencies(registry)
     lines.append("")
     return "\n".join(lines)
 
@@ -534,6 +545,7 @@ def render_dependencies(registry):
         names = sorted(e["files"].keys())
         shown = ", ".join("`%s`" % n for n in names if n != "SKILL.md")
         lines.append("| `%s` (%s) | %s |" % (e["name"], e["repo"], shown or "(SKILL.md only)"))
+    lines += render_external_dependencies(registry)
     lines.append("")
     return "\n".join(lines)
 
@@ -553,6 +565,7 @@ def render_registry(registry):
             lines.append("| `%s` | %s | %s |" % (d["name"], ", ".join(d["repos"]), d["classification"]))
     else:
         lines.append("(none)")
+    lines += render_external_dependencies(registry)
     lines.append("")
     return "\n".join(lines)
 
@@ -570,10 +583,72 @@ def collect_names(items):
     return names
 
 
+def external_dependencies(config, all_skills, audit):
+    """Describe declared cross-repo names without treating declarations as skills.
+
+    Discovery proves source presence only, never installation or runtime health.
+    An unavailable repo can be audited offline with an explicit warning; an
+    existing repo missing a declared skill is a real configuration error.
+    """
+    declared = config.get("external_skills", {})
+    if not isinstance(declared, dict):
+        audit.add("error", "external", HANS, "external_skills must be an object of repo -> name list")
+        return []
+    found = set()
+    for item in all_skills:
+        try:
+            data, err = parse_frontmatter(item["skill_md"].read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not err and (data or {}).get("name") == item["dir"].name:
+            found.add((item["repo_scope"], data["name"]))
+    entries = []
+    for repo, names in sorted(declared.items()):
+        if repo not in ("personal", "workbuddy") or not isinstance(names, list):
+            audit.add("error", "external", HANS,
+                      "external_skills requires known sibling repo names and lists of skill names")
+            continue
+        root = repo_root(repo)
+        if not root.exists():
+            audit.add("warn", "external", root,
+                      "declared external skills unverified: repository not available; no installed/runtime claim")
+        seen = set()
+        for name in names:
+            if not isinstance(name, str) or not NAME_RE.fullmatch(name) or name in seen:
+                audit.add("error", "external", root, "invalid or duplicate external skill name: %r" % name)
+                continue
+            seen.add(name)
+            if (repo, name) in found:
+                availability = "source-discovered"
+            elif not root.exists():
+                availability = "unverified-repository-unavailable"
+            else:
+                availability = "missing-skill"
+                audit.add("error", "external", root,
+                          "declared external skill missing from existing repository: %s" % name)
+            entries.append({"repo": repo, "name": name, "availability": availability,
+                            "runtime_verification": "unverified"})
+    return entries
+
+
+def render_external_dependencies(registry):
+    entries = registry.get("external_skills", [])
+    if not entries:
+        return []
+    lines = ["", "## Declared external dependencies", "",
+             "Source presence is separate from installation and runtime verification.", "",
+             "| Repo | Skill | Source availability | Runtime verification |", "|---|---|---|---|"]
+    for entry in entries:
+        lines.append("| %s | `%s` | %s | %s |" % (
+            entry["repo"], entry["name"], entry["availability"], entry["runtime_verification"]))
+    return lines
+
+
 def build_registry(in_scope, config, audit, write):
     entries = build_entries(in_scope, config, audit)
     _, all_skills = discover_skills(set(), audit)
-    names = {e["name"] for e in entries} | collect_names(all_skills)
+    external = external_dependencies(config, all_skills, audit)
+    names = {e["name"] for e in entries} | collect_names(all_skills) | {e["name"] for e in external}
     workflows = check_workflows(audit, config, names, config.get("skill_name_prefixes", []))
     commands = check_commands(audit, workflows)
     templates = check_templates(audit)
@@ -582,6 +657,7 @@ def build_registry(in_scope, config, audit, write):
         "schema_version": config.get("schema_version", 1),
         "roots": ["Hansyangxingxiang", "personal-notes", "workbuddy-agents", "~/.claude/skills"],
         "skills": entries,
+        "external_skills": external,
         "workflows": workflows,
         "commands": commands,
         "templates": templates,
@@ -607,7 +683,7 @@ def check_registry_consistency(audit, registry):
     except (OSError, ValueError) as exc:
         audit.add("error", "registry", REGISTRY_JSON, "cannot parse registry: %s" % exc)
         return
-    for key in ("skills", "workflows", "commands", "templates", "duplicates"):
+    for key in ("skills", "external_skills", "workflows", "commands", "templates", "duplicates"):
         if committed.get(key) != registry.get(key):
             audit.add("error", "registry", REGISTRY_JSON, "%s differs from filesystem; run --write" % key)
 
@@ -654,7 +730,9 @@ def main(argv=None):
             md_files.extend(sorted(base.rglob("*.md")))
     md_files = sorted(set(md_files))
     check_references(audit, md_files, HANS)
-    check_skill_name_refs(audit, md_files, collect_names(all_skills), config.get("skill_name_prefixes", []))
+    declared_names = {e["name"] for e in registry["external_skills"]}
+    check_skill_name_refs(audit, md_files, collect_names(all_skills) | declared_names,
+                          config.get("skill_name_prefixes", []))
     check_desensitize(audit, scopes, config)
 
     if not args.write:

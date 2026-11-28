@@ -39,7 +39,8 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 3. **优先级恒定：稳定性 > 性能 > 新功能**。任何并发设计取舍先论证不破坏数据正确性。
 4. **两个安全终判不可跳过**：每个场景**必须**显式回答"是否可能数据丢失"与"是否可能数据复活"。这两项是存储安全的红线。
 5. **并发窗口是第一性原理**：竞态不是"两个操作同时发生"，而是"两个操作的关键子步骤以某种交错发生，且没有任何机制保证该交错安全"。必须先定位窗口，再谈保护。
-6. **谁负责保护必须落到层**：保护责任要么在某一层（block / fs / 卷管 / 副本层），要么跨层协调；模糊的"系统会处理"是分析失败的标志。
+6. **先固定契约再判断违例**：读写原子粒度、ACK、可见性、持久化、discard 后读、快照一致性点分别确认。对齐不等于原子保证，ACK 顺序不等于线性化顺序。先读 `references/operation-contracts.md`，不把参考实现当目标系统事实。
+7. **谁负责保护必须落到层**：保护责任要么在某一层（block / fs / 卷管 / 副本层），要么跨层协调；模糊的"系统会处理"是分析失败的标志。
 
 ## 前置：建立目标系统的并发模型（所有场景的共用起点）
 
@@ -51,28 +52,28 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 4. **关键状态机**：extent 状态（FREE/ALLOCATED/WRITTEN/SHARED/RECLAIMING）、卷/快照/克隆状态、recovery/migration/rebuild 状态。
 5. **崩溃一致性模型**：断电后靠什么恢复（journal/WAL、COW、元数据 checksum + scrub）？哪些操作是幂等的？
 
-把以上 5 点列成"前置事实表"，其余 14 场景都基于它展开。
+把以上 5 点与操作契约列成"前置事实表"，其余 14 场景都基于它展开。按实际实现选择相关场景，不为凑齐矩阵强制分析全部组合。
 
 ## 14 场景总览矩阵
 
 | # | 场景 | 并发双方 | 核心风险关键词 | 数据丢失 | 数据复活 | 典型保护机制 |
 |---|------|----------|----------------|----------|----------|--------------|
-| 1 | Read / Write | 读 vs 写（同 LBA 区间） | 脏读 / 撕裂读 / 读偏移 | 通常否 | 否 | IO 序列化 / 原子 sector 写 / 版本 |
-| 2 | Write / Write | 写 vs 写（同 LBA 区间） | 丢失更新 / 撕裂写 / 部分写 | 可能（覆盖未提交） | 否 | 区间锁 / 原子写 / journal |
-| 3 | Write / Discard | 写 vs 回收（同 LBA 区间） | 写丢失 / 写落到已回收 extent | 可能 | 否 | 区间锁 / 分配-写原子 |
-| 4 | Read / Discard | 读 vs 回收（同 LBA 区间） | 读到已释放区间语义未定义 | 否 | 可能（未清零泄露） | discard 语义定义 / zero-fill |
-| 5 | Snapshot / Write | 建快照 vs 写 | 快照点一致性 / 写是否被纳入 | 否（除非丢失写） | 否 | 原子元数据提交 / COW 顺序 |
+| 1 | Read / Write | 读 vs 写（同 LBA 区间） | 脏读 / 撕裂读 / 读偏移 | 依契约与故障模型 | 依版本可见性契约 | IO 序列化 / 经确认的原子性 / 版本 |
+| 2 | Write / Write | 写 vs 写（同 LBA 区间） | 丢失更新 / 撕裂写 / 部分写 | 可能（覆盖未提交） | 条件性 | 区间锁 / 原子写 / journal |
+| 3 | Write / Discard | 写 vs 回收（同 LBA 区间） | 写丢失 / 写落到已回收 extent | 可能 | 条件性 | 区间锁 / 分配-写原子 |
+| 4 | Read / Discard | 读 vs 回收（同 LBA 区间） | 读到已释放区间语义未定义 | 依保护范围 | 依读与隔离契约 | 读生命周期保护 / 逻辑零读 / 隔离 |
+| 5 | Snapshot / Write | 建快照 vs 写 | 快照点一致性 / 写是否被纳入 | 条件性 | 依快照语义 | 原子元数据提交 / COW 顺序 |
 | 6 | Snapshot / Discard | 建快照 vs 回收 | 快照数据被回收 / 共享 extent 误释放 | 可能 | 可能 | 引用计数 / 快照 pin |
 | 7 | Clone / Write | 建克隆 / 断共享 vs 写 | 克隆可见性 / COW 拷贝旧值 | 可能（拷贝错） | 可能 | COW + refcount + 区间锁 |
 | 8 | Clone / Discard | 克隆回收 vs 父/子 discard | 共享 extent 双释放 / 误回收 | 可能（双释放） | 可能 | 引用计数原子 dec |
-| 9 | COW / Write | COW 读旧值 vs 写 | COW 读到未提交 / 撕裂旧值 | 可能（拷贝错） | 否 | COW 在写前完成读 |
-| 10 | COW / Discard | COW 读旧值 vs discard 旧值 | COW 拷贝到已释放数据 | 可能（拷贝错） | **极可能** | discard 不释放仍被引用 extent |
+| 9 | COW / Write | COW 读旧值 vs 写 | COW 读到未提交 / 撕裂旧值 | 可能（拷贝错） | 条件性 | COW 在写前完成读 |
+| 10 | COW / Discard | COW 读旧值 vs discard 旧值 | COW 拷贝到已释放数据 | 可能（拷贝错） | 条件性（腐坏/泄露须另判） | discard 不释放仍被引用 extent |
 | 11 | Recovery / Write | 数据恢复 vs 客户端写 | 恢复覆盖新写 / 新写丢失 | 可能 | 可能（旧副本复活） | 版本号 / 租约 / 恢复前冻结 |
 | 12 | Recovery / Discard | 恢复 vs 回收 | 恢复对象被误回收 | 可能 | 可能 | 恢复态 pin / 回收避让 |
 | 13 | Migration / IO | 数据迁移 vs 客户端 IO | 迁移读到旧/新 / IO 落到错端 | 可能 | 可能 | 双写 / 重定向 / 版本路由 |
 | 14 | Rebuild / IO | 重建冗余 vs 客户端 IO | 重建基于旧数据 / IO 读 stale | 可能 | 可能（旧条带复活） | 重建版本 / 写时更新 / 租约 |
 
-> 上表为概览，每个场景的完整 11 维分析见 `references/scenarios.md`。
+> 上表只列风险候选，不代表发生概率或目标系统保证；“否”也仅限所述风险边界，须由契约与证据核实。每个场景的完整 11 维分析见 `references/scenarios.md`。
 
 ## 通用分析框架（每个场景必答的 11 问）
 
@@ -85,7 +86,7 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 每个场景分析的交付物统一收敛为这条链路（必要时再画图）：
 
 ```
-并发场景  →  执行时序（含危险交错）  →  状态变化  →  风险（丢数据?/复活?）  →  保护机制  →  验证方法
+成立前提  →  危险交错与状态变化  →  允许结果 / 禁止结果  →  保护机制  →  验证方法
 ```
 
 输出骨架：
@@ -93,13 +94,15 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 ```
 # <场景名> (OpA ‖ OpB)
 ## 一句话结论（含：是否竞态 / 是否丢数据 / 是否复活 / 谁保护）
+## 成立前提（契约、故障模型、实际机制及证据缺口）
 ## 执行时序
    - 交错1（安全）
    - 交错2（危险，标注窗口）
 ## 状态变化（状态机 / 引用计数迁移）
+## 允许结果 / 禁止结果（不超出已确认契约）
 ## 风险
-   - 数据丢失：是/否 + 条件
-   - 数据复活：是/否 + 条件
+   - 数据丢失：是/否/条件性/未确认 + 条件
+   - 数据复活：是/否/条件性/未确认 + 条件
 ## 保护机制（锁/版本/状态 + 如何关闭窗口）
 ## 验证方法（动态 + 静态 + 预期结果）
 ## 图示（默认 ASCII；目标平台支持 Mermaid 时可用 references/mermaid-templates.md）
@@ -116,7 +119,7 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 
 ## 与其他 Skill 协作
 
-- `storage-code-analysis`：提供 `file:line` 级源码事实、调用链、锁与状态机位置。本技能只做并发推理，不重复读源码；缺少源码时标注"现有实现待补"。
+- `storage-code-analysis`：提供 `file:line` 级源码事实、调用链、锁与状态机位置。本技能复用已核验源码证据；结论依赖缺失的调用路径或版本时补读相关部分。缺少源码时标注"现有实现待补"。
 - `storage-debug`：提供故障现象、日志、复现条件和修复证据。本技能据此定位竞态窗口；不要把单条日志直接升级为竞态或根因。
 - `design-document`：承接并发保护方案、接口契约、兼容升级与测试设计。本技能输出场景结论、危险交错与未验证项，作为设计输入，不代替正式设计文档。
 
@@ -139,6 +142,7 @@ description: Use when analyzing storage concurrency, races, consistency or data 
 
 ## 参考资源
 
+- `references/operation-contracts.md`：分析前确认原子性、可见性、持久化、discard 与快照契约。
 - `references/framework.md`：11 维框架的逐项引导 + 如何套用到一个**不在列表中的**新场景。
 - `references/scenarios.md`：14 个场景的完整 11 维分析（核心交付内容）。
 - `references/mermaid-templates.md`：并发时序图、状态机、竞态窗口标注的可复用 Mermaid 模板（仅在目标平台支持 Mermaid 时使用）。

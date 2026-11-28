@@ -1,6 +1,6 @@
 # Mermaid 并发表达模板
 
-用于表达并发场景的**危险交错**与**保护机制**。只在"图能比文字更清楚地说明窗口"时才画。通用约定：
+以下均为条件性示意，不是目标系统已实现行为；按 `references/operation-contracts.md` 先确认契约、实际步骤与保护范围。用于表达并发场景的**危险交错**与**保护机制**。只在"图能比文字更清楚地说明窗口"时才画。通用约定：
 
 - `sequenceDiagram`：表达两个操作的子步骤交错；用 `Note over` 标注**并发窗口**与**危险点**；用 `rect` 包裹**持锁区间**。
 - `stateDiagram-v2`：表达 extent / 卷 / 恢复状态机。
@@ -27,7 +27,7 @@ sequenceDiagram
     Note over W,M: 结果：写落到已回收 extent → 写丢失 / 写他人空间
 ```
 
-**保护后**（区间锁关闭窗口）：
+**保护后示例**（假设相关路径均遵守同一区间锁协议）：
 
 ```mermaid
 sequenceDiagram
@@ -52,16 +52,16 @@ sequenceDiagram
 
     C->>V: W 更新映射(基于 gen=N)
     rect rgb(255,250,230)
-        Note over S,V: 快照提交临界区（应原子）
-        S->>V: 原子切换 当前版本指针 → 新快照(gen=N+1)
+        Note over S,V: 固定契约要求的一致性视图
+        S->>V: 固定源版本/提交快照（按实际机制）
     end
     Note over C,S: 危险：若切换非原子，某写可能半计入快照
-    S->>V: 快照固定引用 gen≤N 的旧值（COW 流派先拷贝）
+    S->>V: 快照保留合法源视图（具体COW/ROW顺序待核实）
 ```
 
 ---
 
-## 模板 C：COW / Discard（数据复活高发区）
+## 模板 C：COW / Discard（源生命周期缺失的危险示例）
 
 ```mermaid
 sequenceDiagram
@@ -71,16 +71,16 @@ sequenceDiagram
 
     COW->>E: 读旧值(准备拷贝到快照)
     rect rgb(255,235,235)
-        Note over COW,D: ⚠️ 复活窗口：COW 读 vs D 释放
+        Note over COW,D: ⚠️ 生命周期窗口：源引用未受保护
         D->>E: 释放 extent(rc-- 误判为0)
         D->>E: 清零/复用 extent
         COW->>E: 读到 零/他人数据（旧值已消失）
     end
     COW->>COW: 把脏值固化进快照/克隆
-    Note over COW: 结果：已释放数据以错误形式"复活"进快照
+    Note over COW: 结果：保留视图损坏；是否复活/泄露依契约另判
 ```
 
-**保护后**（COW pin 住 extent）：
+**保护后示例**（假设 pin 的获取与回收资格检查同步）：
 
 ```mermaid
 sequenceDiagram
@@ -139,6 +139,6 @@ stateDiagram-v2
 ## 使用纪律
 
 - 每个时序图必须标出**并发窗口**（哪个子步骤区间重叠）与**危险点**（哪一步导致丢数据/复活）。
-- 配一张"保护后"图说明窗口如何被锁/版本/引用关闭。
+- 有助于比较时配“保护后”图，注明该机制成立的前提；不要将示意图当整体无竞态证明。
 - 状态机图只画与目标场景相关的状态与迁移，避免堆砌。
 - 图中角色名要对应目标系统的真实组件（block / FS / 卷管 / 副本层），不要停留在抽象 W/D。
