@@ -15,12 +15,15 @@
 | 用户任务 | 主导 Skill | 完成条件 |
 |---|---|---|
 | 解释项目机制、规划原理系列、评审技术证据、检查系列一致性 | `writing-project-principles` | 对应任务的计划、正文、评审或冲突清单 |
+| 指定本轮范围的技术或图文修订 | `writing-project-principles` 的分轮编辑模式 | 只交付本轮目标与允许范围内的修订及验收结果 |
 | 公众号选题、标题与面向读者的表达；已有文章调整公众号版本 | `wechat-tech-article` | 内容稿或指定范围的表达修订 |
 | 已有文本只需语言润色 | `humanizer-zh` | 保持事实、技术限定与作者声音的修订稿 |
 | 已有 Markdown 只需微信 HTML | `producing-tech-blog` | 内容保真的 HTML 与检查状态 |
 | NeonSAN 专属原理文档的规范与归档 | `writing-neonsan-internals`（personal-notes 仓库维护，仅 NeonSAN 任务使用） | 符合内部规范的原理文档 |
 
 “写公众号原理文章”由 writing-project-principles 负责机制与证据，wechat-tech-article 按需处理标题与读者表达，不重复建立证据基线。用户只要求系列规划或评审时，不继续生成正文。
+
+分轮改稿的方法由 `writing-project-principles` 自包含维护：确定本轮目标、允许范围、冻结内容与验收点，再委托本轮所需技能，不要求走完整条流水线。普通单篇改稿不自动升级为 Plan；复杂系列的跨文件、跨会话改造按横向约束进入既有执行治理。
 
 ## 阶段流水线
 
@@ -50,7 +53,7 @@
 - 交付物格式、章节结构与元数据遵循 `markdown-document-standard`；文档类型模板见仓库 `templates/`。
 - 架构、控制/数据路径、时序、状态图默认 ASCII；仅显式要求或平台明确需要时用 Mermaid。
 - 阶段产物提交前运行 `doc_lint.py --profile new`（旧文档用 `--profile legacy`）；静态通过不等于技术结论正确。
-- 进入跨文件、跨模块或跨会话执行时，遵守 `plan-driven-development` 的计划确认与执行授权；本工作流只定义领域阶段，不复制审批规则。
+- 任务满足 `plan-driven-development` 的适用条件时遵循其治理；普通单篇限定范围改稿使用轻量模式，不因正文与图文件分离而自动升级。本工作流只定义领域阶段，不复制审批规则。
 
 ## 阶段交接与完成状态
 

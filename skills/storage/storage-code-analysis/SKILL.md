@@ -1,6 +1,6 @@
 ---
 name: storage-code-analysis
-description: Use when analyzing Ceph/存储系统源码，需要理解功能实现、IO 路径、函数调用链或数据结构，尤其是要区分"源码事实"与"推测"时。Not for 具体故障排障（用 storage-debug）或方案设计（用 design-document）。
+description: Use when analyzing Ceph/存储系统源码，需要理解功能实现、IO 路径、函数调用链或数据结构，尤其是要区分"源码事实"与"推测"时。Not for 补丁或提交的缺陷审查（用 storage-code-review）、具体故障排障（用 storage-debug）或方案设计（用 design-document）。
 ---
 
 # Storage Code Analysis — 带问题沿证据链行走

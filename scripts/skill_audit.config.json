@@ -17,13 +17,15 @@
       "skills/planning/plan-driven-development",
       "skills/writing/wechat-tech-article",
       "skills/writing/writing-project-principles",
-      "skills/testing/test-case-design"
+      "skills/testing/test-case-design",
+      "skills/storage/storage-code-review"
     ]
   },
   "generated_templates": {
     "templates": [
       "skills/writing/markdown-document-standard",
-      "skills/planning/plan-driven-development"
+      "skills/planning/plan-driven-development",
+      "skills/storage/storage-code-review"
     ]
   },
   "generated_personal": {
@@ -85,5 +87,12 @@
     "Skill",
     "产出物",
     "检查清单"
-  ]
+  ],
+  "external_skills": {
+    "personal": [
+      "ci-test-case",
+      "neonsan-docs",
+      "writing-neonsan-internals"
+    ]
+  }
 }

@@ -4,7 +4,7 @@
 
 ## 项目简介
 
-本仓库把分散在 `~/.claude/skills/` 的 11 个通用 Skill 整理为受版本管理的副本，并补充 Workflow（组合流水线）、Command（原生入口）与 Template（输出结构），形成「Skills → Workflows → Templates → Claude Code 研发助手」的完整体系。NeonSAN 专属技能由 `personal-notes` 仓库维护。
+本仓库把分散在 `~/.claude/skills/` 的 12 个通用 Skill 整理为受版本管理的副本，并补充 Workflow（组合流水线）、Command（原生入口）与 Template（输出结构），形成「Skills → Workflows → Templates → Claude Code 研发助手」的完整体系。NeonSAN 专属技能由 `personal-notes` 仓库维护。
 
 ## 目录结构
 
@@ -33,6 +33,7 @@
 
 | Skill | 职责 |
 |---|---|
+| `storage-code-review` | 以 diff 为范围审查新引入缺陷：触发条件、生命周期、并发、持久化与兼容 |
 | `storage-code-analysis` | 深入读 Ceph/存储源码，区分"源码事实"与"推测" |
 | `storage-debug` | 存储/IO 问题排障，从现象反推根因 |
 | `design-document` | 通用研发技术设计文档（轻量 / 完整模式，不依赖 NeonSAN） |
@@ -87,6 +88,7 @@
 | Template | 对应产出物 |
 |---|---|
 | `design-document.md` | 设计文档（13 个候选章节 → 默认 8 章 + 轻量模式） |
+| `code-review.md` | 基于变更的代码审查：发现、证据、触发条件与验证限制 |
 | `source-analysis.md` | 源码分析（完整 11 章 / 卡片模式） |
 | `incident-rca.md` | 通用故障 RCA（11 章） |
 | `bug-analysis.md` | 项目 Bug/事故分析归档（8 槽 + RCA 映射） |

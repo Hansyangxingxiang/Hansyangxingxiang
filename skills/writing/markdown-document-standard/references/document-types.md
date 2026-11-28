@@ -17,6 +17,7 @@
 | 文档类型 | canonical 模板 | 已安装副本 | 内容/方法技能 | 元数据 |
 |---|---|---|---|---|
 | 软件架构设计 | `templates/design-document.md` | `assets/templates/design-document.md` | `design-document` | 必需 |
+| 代码审查 | `templates/code-review.md` | `assets/templates/code-review.md` | `storage-code-review` | 必需，含评审对象与结论 |
 | 源码分析 | `templates/source-analysis.md` | `assets/templates/source-analysis.md` | `storage-code-analysis` | 建议 |
 | 故障 RCA | `templates/incident-rca.md` | `assets/templates/incident-rca.md` | `storage-debug` | 必需 |
 | 项目分析归档（8 槽） | `templates/bug-analysis.md` | `assets/templates/bug-analysis.md` | `neonsan-docs` | 必需 |
@@ -60,7 +61,7 @@
 
 ## 六、路由判断
 
-- 先判断任务属于“设计 / 分析 / 排障 / 性能 / 原理 / 博客 / 计划 / 测试”。
+- 先判断任务属于“审查 / 设计 / 分析 / 排障 / 性能 / 原理 / 博客 / 计划 / 测试”。
 - 再选择内容技能；格式与结构遵循本技能。
 - 项目归档同时受项目技能约束；项目专有角色、术语与落盘规则不在本文件。
 - 需要正式 RCA 时用 `incident-rca.md`；需要项目 8 槽归档时用 `bug-analysis.md`。两者不互相替代。
